@@ -54,3 +54,44 @@ jobs:
             "repo.json" \
             --title "v${{ env.tag }}" \
             --generate-notes
+
+      - name: Checkout plugin-repo
+        uses: actions/checkout@v4
+        with:
+          repository: Landelor/plugin-repo
+          token: ${{ secrets.UMBRELLA_REPO_TOKEN }}
+          path: plugin-repo
+
+      - name: Upload release asset to plugin-repo
+        env:
+          GH_TOKEN: ${{ secrets.UMBRELLA_REPO_TOKEN }}
+        run: |
+          gh release create "CopeSeetheMeld-${{ env.tag }}" \
+            "CopeSeetheMeld/bin/Release/CopeSeetheMeld/latest.zip" \
+            -R Landelor/plugin-repo \
+            --title "CopeSeetheMeld ${{ env.tag }}" \
+            --notes "Automated mirror of CopeSeetheMeld v${{ env.tag }}"
+
+      - name: Update plugin-repo manifest (pull-rebase-retry)
+        working-directory: plugin-repo
+        env:
+          PLUGIN_INTERNAL_NAME: CopeSeetheMeld
+          PLUGIN_VERSION: ${{ env.tag }}
+        run: |
+          git config user.email "landelor-bot@users.noreply.github.com"
+          git config user.name "Landelor"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin main
+            python3 .github/scripts/update-manifest.py
+            git add pluginmaster.json
+            git commit -m "Update ${PLUGIN_INTERNAL_NAME} to ${PLUGIN_VERSION}" --allow-empty
+            if git push origin main; then
+              echo "manifest push succeeded on attempt $i"
+              exit 0
+            fi
+            if [ "$i" -eq 5 ]; then
+              echo "manifest push failed after 5 retries"
+              exit 1
+            fi
+            sleep $(( (RANDOM % 5) + 1 ))
+          done
